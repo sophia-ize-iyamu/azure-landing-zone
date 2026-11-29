@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "prefix": {
+      "value": "lz"
+    },
+    "location": {
+      "value": "canadacentral"
+    },
+    "environmentName": {
+      "value": "dev"
+    },
+    "workloadGroupObjectId": {
+      "value": ""
+    },
+    "budgetContactEmail": {
+      "value": "platform-team@example.com"
+    },
+    "monthlyBudget": {
+      "value": 50
+    },
+    "deployBudget": {
+      "value": true
+    }
+  }
+}

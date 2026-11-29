@@ -1,0 +1,123 @@
+# Azure DevOps pipeline: Validate -> What-if -> Deploy (behind an approval) -> post-deployment checks.
+# Setup (once): an Azure Resource Manager service connection named in serviceConnection (workload identity
+# federation, Owner or User Access Administrator plus Contributor on the subscription, since the template assigns
+# policies and roles), and an Azure DevOps environment named landing-zone-dev with an Approvals check.
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - bicep/*
+      - pipelines/*
+      - scripts/*
+      - tests/*
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  serviceConnection: 'sc-landing-zone'
+  location: 'canadacentral'
+  environmentName: 'dev'
+  prefix: 'lz'
+
+stages:
+  - stage: Validate
+    displayName: 'Build, lint and test'
+    jobs:
+      - job: BuildAndTest
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+
+          - pwsh: |
+              az bicep install
+              az bicep build --file bicep/main.bicep --outfile arm/main.json
+              az bicep lint --file bicep/main.bicep
+            displayName: 'Compile Bicep to an ARM template and lint it'
+
+          - pwsh: |
+              Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+              $config = New-PesterConfiguration
+              $config.Run.Path = 'tests'
+              $config.TestResult.Enabled = $true
+              $config.TestResult.OutputFormat = 'NUnitXml'
+              $config.TestResult.OutputPath = 'testResults.xml'
+              $config.Run.Exit = $true
+              $config.Output.Verbosity = 'Detailed'
+              Invoke-Pester -Configuration $config
+            displayName: 'Run Pester tests against the compiled template'
+
+          - task: PublishTestResults@2
+            condition: always()
+            inputs:
+              testResultsFormat: 'NUnit'
+              testResultsFiles: 'testResults.xml'
+              testRunTitle: 'Landing zone template tests'
+
+          - publish: arm
+            artifact: arm-template
+
+  - stage: WhatIf
+    displayName: 'Preview changes'
+    dependsOn: Validate
+    jobs:
+      - job: WhatIf
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+          - task: AzureCLI@2
+            displayName: 'What-if at subscription scope'
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: |
+                az deployment sub what-if `
+                  --location $(location) `
+                  --template-file bicep/main.bicep `
+                  --parameters bicep/main.parameters.json environmentName=$(environmentName) prefix=$(prefix)
+
+  - stage: Deploy
+    displayName: 'Deploy and check'
+    dependsOn: WhatIf
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Deploy
+        pool:
+          vmImage: 'ubuntu-latest'
+        environment: 'landing-zone-${{ variables.environmentName }}'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: 'Deploy the landing zone'
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az deployment sub create `
+                        --name "lz-$(Build.BuildId)" `
+                        --location $(location) `
+                        --template-file bicep/main.bicep `
+                        --parameters bicep/main.parameters.json environmentName=$(environmentName) prefix=$(prefix)
+
+                - task: AzurePowerShell@5
+                  displayName: 'Check the deployed controls'
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    ScriptType: 'FilePath'
+                    ScriptPath: 'scripts/Test-LandingZone.ps1'
+                    ScriptArguments: '-Prefix $(prefix) -EnvironmentName $(environmentName)'
+                    azurePowerShellVersion: 'LatestVersion'
+                    pwsh: true
