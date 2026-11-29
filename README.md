@@ -1,4 +1,12 @@
-# Azure Landing Zone as Code
+﻿# Azure Landing Zone as Code
+
+<p>
+  <img alt="Azure" height="28" src="https://img.shields.io/badge/Microsoft%20Azure-0078D4?style=plastic">
+  <img alt="Bicep" height="28" src="https://img.shields.io/badge/Bicep-0078D4?style=plastic">
+  <img alt="Azure DevOps" height="28" src="https://img.shields.io/badge/Azure%20DevOps-0078D7?style=plastic">
+  <img alt="PowerShell" height="28" src="https://img.shields.io/badge/PowerShell-5391FE?style=plastic">
+  <img alt="Pester" height="28" src="https://img.shields.io/badge/Pester-25%20tests%20passing-2E7D32?style=plastic">
+</p>
 
 A governed starting point for one application team on Azure. It's written in Bicep, compiled to an ARM template, and deployed by an Azure DevOps pipeline with a what-if preview and an approval gate. Before anything is deployed, 25 Pester tests check the compiled template. After every deployment, a PowerShell script checks the live resources.
 
